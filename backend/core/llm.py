@@ -8,6 +8,8 @@ GROQ_MODELS = [
     "openai/gpt-oss-120b",
     "qwen/qwen3.8-27b",
 ]
+
+
 def get_groq_llm(
     temperature: float = 0.1,
     max_tokens: int = 350,
@@ -21,6 +23,7 @@ def get_groq_llm(
     if not api_key:
         raise ValueError("GROQ_API_KEY environment variable is not set")
 
+    target_model = model_name or GROQ_MODELS[0]
     kwargs = {
         "temperature": temperature,
         "max_tokens": max_tokens,
@@ -28,9 +31,12 @@ def get_groq_llm(
     }
 
     extra_kwargs = dict(model_kwargs) if model_kwargs else {}
-    target_model = model_name or GROQ_MODELS[0]
-    if "gpt-oss" in target_model:
-        extra_kwargs.setdefault("reasoning_effort", "low")
+
+    # Pass reasoning_effort as an explicit top-level parameter (never in model_kwargs)
+    if "reasoning_effort" in extra_kwargs:
+        kwargs["reasoning_effort"] = extra_kwargs.pop("reasoning_effort")
+    elif "gpt-oss" in target_model:
+        kwargs["reasoning_effort"] = "low"
 
     if extra_kwargs:
         kwargs["model_kwargs"] = extra_kwargs
