@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -9,7 +9,11 @@ import RecommendationCard from "@/components/RecommendationCard";
 import AgentWeights from "@/components/AgentWeights";
 import AgentScores from "@/components/AgentScores";
 import XAIExplanation from "@/components/XAIExplanation";
-import { analyzeStockApi } from "@/lib/api";
+import {
+  analyzeStockApi,
+  searchSymbolsApi,
+  type SymbolSearchResult,
+} from "@/lib/api";
 import { Search, Sparkles, RefreshCw, Cpu, AlertCircle } from "lucide-react";
 
 const QUICK_TICKERS = [
@@ -37,10 +41,17 @@ export default function DashboardPage() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Autocomplete state
+  const [suggestions, setSuggestions] = useState<SymbolSearchResult[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [showDropdown, setShowDropdown] = useState(false);
+  const searchBoxRef = useRef<HTMLDivElement>(null);
+
   const handleRunAnalysis = async (symbolToAnalyze: string) => {
     const target = symbolToAnalyze.trim().toUpperCase();
     if (!target) return;
 
+    setShowDropdown(false);
     setTicker(target);
     setIsAnalyzing(true);
     setError(null);
@@ -56,9 +67,55 @@ export default function DashboardPage() {
     }
   };
 
+  // Initial load
   useEffect(() => {
     handleRunAnalysis("RELIANCE");
   }, []);
+
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        searchBoxRef.current &&
+        !searchBoxRef.current.contains(e.target as Node)
+      ) {
+        setShowDropdown(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  // Debounced live symbol search
+  useEffect(() => {
+    const query = searchInput.trim();
+    if (query.length < 2 || !showDropdown) {
+      setSuggestions([]);
+      setIsSearching(false);
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setIsSearching(true);
+      try {
+        const res = await searchSymbolsApi(query);
+        setSuggestions(res?.results || []);
+      } catch {
+        setSuggestions([]);
+      } finally {
+        setIsSearching(false);
+      }
+    }, 280);
+
+    return () => clearTimeout(timer);
+  }, [searchInput, showDropdown]);
+
+  const handleSelectSuggestion = (item: SymbolSearchResult) => {
+    setSearchInput(item.symbol);
+    setShowDropdown(false);
+    setSuggestions([]);
+    handleRunAnalysis(item.symbol);
+  };
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,29 +151,77 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              {/* Search Form: fixed width so it never shrinks on typing or loading */}
+              {/* Search Form with Autocomplete Dropdown */}
               <form
                 onSubmit={handleSearchSubmit}
                 className="flex w-full shrink-0 items-center gap-2 md:w-[460px] lg:w-[520px]"
               >
-                <div className="relative min-w-0 flex-1">
+                <div ref={searchBoxRef} className="relative min-w-0 flex-1">
                   <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
                     type="text"
                     value={searchInput}
-                    onChange={(e) => setSearchInput(e.target.value.toUpperCase())}
-                    placeholder="Search ticker (e.g. RELIANCE, TCS, NVDA)..."
+                    onFocus={() => setShowDropdown(true)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") setShowDropdown(false);
+                    }}
+                    onChange={(e) => {
+                      setSearchInput(e.target.value.toUpperCase());
+                      setShowDropdown(true);
+                    }}
+                    placeholder="Search any NSE stock or name (e.g. TATA STEEL)..."
                     className="h-10 w-full rounded-xl border border-slate-700/80 bg-slate-950/90 pl-10 pr-9 font-mono text-xs font-medium tracking-wide text-slate-100 placeholder-slate-500 transition focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-500/20"
                   />
                   {searchInput && (
                     <button
                       type="button"
-                      onClick={() => setSearchInput("")}
+                      onClick={() => {
+                        setSearchInput("");
+                        setSuggestions([]);
+                        setShowDropdown(false);
+                      }}
                       aria-label="Clear ticker"
                       className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md px-1.5 py-0.5 font-mono text-[10px] text-slate-400 transition hover:bg-slate-800 hover:text-slate-200"
                     >
                       ✕
                     </button>
+                  )}
+
+                  {/* Autocomplete Dropdown */}
+                  {showDropdown && searchInput.trim().length >= 2 && (
+                    <div className="absolute left-0 right-0 top-12 z-50 max-h-72 overflow-y-auto rounded-xl border border-slate-700/90 bg-slate-950/95 p-1.5 shadow-2xl backdrop-blur-md">
+                      {isSearching ? (
+                        <div className="flex items-center gap-2 px-3 py-2.5 font-mono text-[11px] text-slate-400">
+                          <RefreshCw className="h-3.5 w-3.5 animate-spin text-cyan-400" />
+                          <span>Searching NSE / BSE...</span>
+                        </div>
+                      ) : suggestions.length > 0 ? (
+                        suggestions.map((item) => (
+                          <button
+                            key={item.symbol}
+                            type="button"
+                            onClick={() => handleSelectSuggestion(item)}
+                            className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left transition hover:bg-slate-800/80"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-mono text-xs font-bold text-cyan-300">
+                                {item.symbol}
+                              </div>
+                              <div className="truncate text-[11px] text-slate-400">
+                                {item.name}
+                              </div>
+                            </div>
+                            <span className="shrink-0 rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase text-slate-300">
+                              {item.exchange || item.type}
+                            </span>
+                          </button>
+                        ))
+                      ) : (
+                        <div className="px-3 py-2.5 font-mono text-[11px] text-slate-500">
+                          No matching stocks found — press Analyze to try directly
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
 

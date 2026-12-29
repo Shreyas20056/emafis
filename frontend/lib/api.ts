@@ -145,4 +145,13 @@ export async function clearPortfolioChatHistoryApi() {
 export async function getAgentPerformanceApi() {
   return apiRequest("/api/agent-performance");
 }
+export interface SymbolSearchResult {
+  symbol: string;
+  name: string;
+  exchange: string;
+  type: string;
+}
 
+export async function searchSymbolsApi(query: string): Promise<{ results: SymbolSearchResult[] }> {
+  return apiRequest(`/api/search?q=${encodeURIComponent(query)}`);
+}

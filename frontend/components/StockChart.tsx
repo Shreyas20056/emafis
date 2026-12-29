@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   ResponsiveContainer,
   AreaChart,
@@ -24,27 +24,34 @@ export default function StockChart({ ticker }: StockChartProps) {
   const [data, setData] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+
+  const fetchChart = useCallback(async () => {
+    setIsLoading(true);
+    setError(null);
+    try {
+      const res = await getChartDataApi(ticker, period);
+      if (res && Array.isArray(res.candles)) {
+        setData(res.candles);
+      } else {
+        setData([]);
+      }
+    } catch (err: unknown) {
+      console.warn("Chart data error:", err);
+      setData([]);
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load price history"
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, [ticker, period]);
 
   useEffect(() => {
-    async function fetchChart() {
-      setIsLoading(true);
-      setError(null);
-      try {
-        const res = await getChartDataApi(ticker, period);
-        if (res && res.candles) {
-          setData(res.candles);
-        } else {
-          setData([]);
-        }
-      } catch (err: any) {
-        console.warn("Chart data error:", err);
-        setError("Unable to load price history");
-      } finally {
-        setIsLoading(false);
-      }
-    }
     fetchChart();
-  }, [ticker, period]);
+  }, [fetchChart, retryCount]);
 
   const periods = [
     { label: "1M", value: "1mo" },
@@ -120,8 +127,15 @@ export default function StockChart({ ticker }: StockChartProps) {
             <span className="ml-2 font-mono text-xs">Fetching candle data...</span>
           </div>
         ) : error || data.length === 0 ? (
-          <div className="flex h-full items-center justify-center font-mono text-xs text-slate-500">
-            {error || "No chart data available for this ticker"}
+          <div className="flex h-full flex-col items-center justify-center gap-3 font-mono text-xs text-slate-500">
+            <span>{error || "No chart data available for this ticker"}</span>
+            <button
+              type="button"
+              onClick={() => setRetryCount((count) => count + 1)}
+              className="rounded-md border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-cyan-300 transition hover:bg-cyan-500/20"
+            >
+              Retry
+            </button>
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">

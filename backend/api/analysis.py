@@ -10,7 +10,7 @@ from core.xai import generate_xai_explanation
 from services.market_data import get_current_price, get_ohlcv
 from services.evaluation import evaluate_pending_recommendations
 from database import recommendations_collection
-
+from services.market_data import search_indian_stocks
 from agents.news_agent import run_news_agent
 from agents.technical_agent import run_technical_agent
 from agents.risk_agent import run_risk_agent
@@ -146,3 +146,31 @@ async def analyze_stock(ticker: str, refresh: bool = Query(default=False)):
         raise HTTPException(status_code=500, detail=f"Analysis failed: {str(e)}")
     finally:
         _in_flight.pop(ticker, None)
+
+
+@router.get("/chart/{ticker}")
+async def get_chart_data(
+    ticker: str,
+    period: str = Query(default="3mo"),
+):
+    ticker = ticker.upper().strip()
+    allowed_periods = {"1mo", "3mo", "6mo", "1y", "2y", "5y", "10y", "ytd", "max"}
+    if period not in allowed_periods:
+        raise HTTPException(status_code=400, detail="Unsupported chart period")
+
+    loop = asyncio.get_running_loop()
+    candles = await loop.run_in_executor(executor, get_ohlcv, ticker, period, "1d")
+    if not candles:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No price history found for {ticker}",
+        )
+
+    return {
+        "ticker": ticker,
+        "period": period,
+        "candles": candles,
+    }
+@router.get("/search")
+def search_symbols(q: str = Query(..., min_length=1)):
+    return {"results": search_indian_stocks(q, max_results=8)}
